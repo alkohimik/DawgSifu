@@ -102,6 +102,39 @@
     giggle: () => { [0, 90, 180].forEach((d) => setTimeout(() => tone(900, 1200, 0.07, 'triangle', 0.12), d)); },
   };
 
+  // ------------------------------------------------------------------ mp3 clips (CONFIG.sfx)
+  const CLIPS = {};
+  const loadClip = (src) => { const a = new Audio(src); a.preload = 'auto'; return a; };
+  for (const [k, v] of Object.entries(C.sfx || {})) {
+    if (k === 'volume' || !v) continue;
+    CLIPS[k] = Array.isArray(v) ? v.map(loadClip) : loadClip(v);
+  }
+  const playingClips = new Set();
+  // plays a clip (idx picks one from a list, default random); returns false if there is none
+  function clip(name, idx) {
+    let c = CLIPS[name];
+    if (Array.isArray(c)) c = c[idx ?? ((Math.random() * c.length) | 0)];
+    if (!c) return false;
+    const a = c.cloneNode();
+    a.volume = C.sfx.volume ?? 1;
+    playingClips.add(a);
+    a.onended = () => playingClips.delete(a);
+    a.play().catch(() => playingClips.delete(a));
+    return true;
+  }
+  function stopClips() {
+    for (const a of playingClips) a.pause();
+    playingClips.clear();
+  }
+  let lastDeathClip = -1;
+  function deathClipIdx() {
+    const n = (CLIPS.death || []).length;
+    if (n < 2) return 0;
+    let i;
+    do i = (Math.random() * n) | 0; while (i === lastDeathClip);
+    return (lastDeathClip = i);
+  }
+
   // ------------------------------------------------------------------ background (prerendered)
   const bg = document.createElement('canvas');
   bg.width = W; bg.height = H;
@@ -269,10 +302,12 @@
       const e = makeEnemy(type, G.side);
       G.enemies.push(e);
       if (e.boss) floatText(W / 2, 260, e.name.toUpperCase(), '#c58bff', 54, 2);
+      if (e.boss) clip('big');
       G.spawnTimer = 0.9;
     }
     if (!G.queue.length && !alive.length && !G.waveDone) {
       G.waveDone = true;
+      clip(G.waveIdx >= C.waves.length - 1 ? 'finish' : 'roundFinish');
       setTimeout(() => {
         if (G.scene !== 'play') return;
         if (G.waveIdx >= C.waves.length - 1) showWin();
@@ -309,7 +344,7 @@
     }
     p.atk = a; p.atkHit = false; p.buffer = null;
     setP(p, 'attack');
-    SFX.whoosh();
+    if (!clip('punch', type === 'heavy' ? 2 : p.combo - 1)) SFX.whoosh();
   }
 
   function tryFinisher(p) {
@@ -537,7 +572,7 @@
     if (p.hp <= 0) {
       p.hp = 0;
       setP(p, 'dead');
-      SFX.death();
+      if (!clip('death', deathClipIdx())) SFX.death();
       G.deaths++;
       G.slowmo = 1.0;
       for (const e of G.enemies) releaseToken(e);
@@ -1910,6 +1945,7 @@
       finishers: 0, fatalities: 0, cine: null, fatalBag: [], pickups: [],
     });
     renderSuit();
+    stopClips();
     G.player = makePlayer();
     setOverlay('');
     startWave(0);
