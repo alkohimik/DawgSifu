@@ -16,13 +16,6 @@
   const isGone = (e) => e.state === 'dead' || e.state === 'finished' || e.state === 'fatal';
   const ease = (k) => k * k * (3 - 2 * k);
   const shuffle = (arr) => arr.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((v) => v[1]);
-  const mixColor = (c1, c2, t) => {
-    const a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
-    const r = Math.round(lerp(a >> 16, b >> 16, t));
-    const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, t));
-    const bl = Math.round(lerp(a & 255, b & 255, t));
-    return `rgb(${r},${g},${bl})`;
-  };
 
   // ------------------------------------------------------------------ images
   const IMG = {};
@@ -165,7 +158,6 @@
   const G = {
     scene: 'title',
     time: 0,
-    age: C.startAge,
     deaths: 0,
     score: 0,
     mult: 1,
@@ -187,7 +179,6 @@
     banner: null,
     player: null,
     startTime: 0,
-    pendingAge: 0,
     // спячка
     idleT: 0, doodles: [], doodleCool: 0, doodler: null,
     // коала-юрист
@@ -197,8 +188,8 @@
     pickups: [],
   };
 
-  const maxHp = () => Math.round(100 - (G.age - C.startAge) * 0.8 + G.hpBonus);
-  const dmgMul = () => (1 + (G.age - C.startAge) * 0.012) * G.dmgBonus;
+  const maxHp = () => Math.round(100 + G.hpBonus);
+  const dmgMul = () => G.dmgBonus;
 
   const PLAYER_SPEED = 300;
   const ATK = {
@@ -548,7 +539,6 @@
       setP(p, 'dead');
       SFX.death();
       G.deaths++;
-      G.pendingAge = G.age + G.deaths;
       G.slowmo = 1.0;
       for (const e of G.enemies) releaseToken(e);
       if (G.suit) { endLawsuit(); floatText(p.x, GROUND - 290, 'иск аннулирован: ответчик всё', '#ffe7a0', 20, 1.6); }
@@ -1478,10 +1468,7 @@
   }
 
   function drawBear(f, pose) {
-    const t = clamp((G.age - C.startAge) / (C.maxAge - C.startAge), 0, 1);
-    const fur = mixColor('#6b3b1c', '#9a9590', t);
-    const furDark = mixColor('#4a2611', '#6e6a66', t);
-    const muzzle = mixColor('#c79a6b', '#d9d4cc', t);
+    const fur = '#6b3b1c', furDark = '#4a2611', muzzle = '#c79a6b';
     const gi = '#efe9dc', giShade = '#cfc6b4';
     const flash = f.flash > 0;
 
@@ -1747,14 +1734,12 @@
     const p = G.player;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fff';
-    ctx.font = "20px 'Russo One', Impact, sans-serif";
-    ctx.fillText('ВОЗРАСТ', 40, 52);
-    ctx.font = "40px 'Russo One', Impact, sans-serif";
-    ctx.fillText(String(G.age), 140, 56);
-    ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(200, 26, 2, 34);
+    ctx.font = "26px 'Russo One', Impact, sans-serif";
+    ctx.fillText('ДАВГОНОСИК', 40, 56);
+    ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.fillRect(232, 30, 2, 30);
     ctx.fillStyle = '#fff';
-    ctx.font = "28px 'Russo One', Impact, sans-serif";
-    ctx.fillText(`☠ ${G.deaths}`, 216, 54);
+    ctx.font = "26px 'Russo One', Impact, sans-serif";
+    ctx.fillText(`☠ ${G.deaths}`, 250, 56);
     bar(40, 72, 300, 12, p.hp / maxHp(), '#f4f4f4', 'rgba(120,20,20,.85)');
 
     structureBar(W / 2, 40, 200, 10, p.st / p.maxSt, p.state === 'stagger');
@@ -1902,7 +1887,7 @@
         <div class="title-inner">
           <div class="kicker">путь лапы · 熊の道</div>
           <h1>ДАВГО<span>СИФУ</span></h1>
-          <p class="lead">Давгоносик постигает кунг-фу. Коалы — нет.<br>Каждая смерть делает тебя старше. Доживи до победы раньше, чем до пенсии.</p>
+          <p class="lead">Давгоносик постигает кунг-фу. Коалы — нет.<br>Пять волн, Мастер Эвкалипт и Ipo, которая верит в тебя.</p>
           <button class="btn primary" data-act="Enter">НАЧАТЬ ПУТЬ <kbd>Enter</kbd></button>
           <div class="controls">
             <div><kbd>A</kbd><kbd>D</kbd> движение</div>
@@ -1918,7 +1903,7 @@
 
   function newGame() {
     Object.assign(G, {
-      scene: 'play', age: C.startAge, deaths: 0, score: 0, mult: 1, streak: 0,
+      scene: 'play', deaths: 0, score: 0, mult: 1, streak: 0,
       enemies: [], particles: [], texts: [], tokens: 2, hitstop: 0, shake: 0, slowmo: 0,
       dmgBonus: 1, hpBonus: 0, stResist: 1, speedMul: 1, parryWin: 0.2, waveDone: false, startTime: performance.now(),
       idleT: 0, doodles: [], doodleCool: 0, doodler: null, suit: null, denyT: -9,
@@ -1931,27 +1916,8 @@
   }
 
   function showDeath() {
-    const newAge = G.pendingAge;
-    const over = newAge > C.maxAge;
     G.scene = 'dead';
     const line = pick(C.ipoLines);
-    if (over) {
-      setOverlay(`
-        <div class="screen death-screen">
-          <div class="death-card">
-            <div class="ipo-frame big"><img src="${C.assets.ipo}" alt="Ipo"></div>
-            <div class="death-text">
-              <div class="kicker">конец пути</div>
-              <h2>ДАВГОНОСИК<br>УШЁЛ НА ПЕНСИЮ</h2>
-              <div class="age-roll"><span>${G.age}</span> → <b>${newAge}</b></div>
-              <p class="quote">«Ничего, медведик. Будешь пить со мной чай на веранде» — Ipo</p>
-              <p class="stats">Волна ${G.waveIdx + 1}/${C.waves.length} · Опыт ${G.score.toLocaleString('ru-RU')}</p>
-              <button class="btn primary" data-act="Enter">НАЧАТЬ ЗАНОВО <kbd>Enter</kbd></button>
-            </div>
-          </div>
-        </div>`, { Enter: newGame, NumpadEnter: newGame });
-      return;
-    }
     setOverlay(`
       <div class="screen death-screen">
         <div class="death-card">
@@ -1959,8 +1925,7 @@
           <div class="death-text">
             <div class="kicker">смерть №${G.deaths}</div>
             <h2>ДАВГОНОСИК ПАЛ</h2>
-            <div class="age-roll"><span>${G.age}</span> → <b>${newAge}</b></div>
-            <p class="sub">+${G.deaths} ${plural(G.deaths, 'год', 'года', 'лет')} · до пенсии ${C.maxAge - newAge}</p>
+            <p class="sub">Волна ${G.waveIdx + 1}/${C.waves.length} · Опыт ${G.score.toLocaleString('ru-RU')}</p>
             <p class="quote">«${line}» — Ipo</p>
             <button class="btn primary" data-act="Enter">ВОССТАТЬ <kbd>Enter</kbd></button>
           </div>
@@ -1968,15 +1933,7 @@
       </div>`, { Enter: revive, NumpadEnter: revive, KeyR: revive });
   }
 
-  function plural(n, one, few, many) {
-    const m10 = n % 10, m100 = n % 100;
-    if (m10 === 1 && m100 !== 11) return one;
-    if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
-    return many;
-  }
-
   function revive() {
-    G.age = G.pendingAge;
     const p = G.player;
     p.hp = maxHp(); p.st = 0; p.invuln = 2; p.flash = 0;
     setP(p, 'idle');
@@ -1990,8 +1947,7 @@
     G.slowmo = 0;
     G.idleT = 0;
     setOverlay('');
-    floatText(p.x, GROUND - 260, `ВОЗРАСТ ${G.age}`, '#ffffff', 36, 1.4);
-    if (G.age >= 50) floatText(p.x, GROUND - 300, 'шерсть седеет, лапа крепчает', '#cfcfcf', 20, 1.6);
+    floatText(p.x, GROUND - 260, 'ДАВГОНОСИК ВОССТАЛ!', '#ffffff', 34, 1.4);
   }
 
   function showShrine() {
@@ -2006,12 +1962,11 @@
           <div class="ipo-frame"><img src="${C.assets.ipo}" alt="Ipo"></div>
           <div class="shrine-body">
             <div class="kicker">алтарь любимки</div>
-            <h2>Ipo заглянула в додзё</h2>
+            <h2>Ipo заглянул в додзё</h2>
             <p class="sub">Выбери благословение</p>
             <div class="blessings">
               ${opts.map((b, i) => `
                 <button class="blessing" data-act="b${i}">
-                  <span class="b-key">${i + 1}</span>
                   <span class="b-icon">${b.icon}</span>
                   <span class="b-title">${b.title}</span>
                   <span class="b-desc">${b.desc}</span>
@@ -2052,7 +2007,6 @@
             <div class="kicker">путь пройден</div>
             <h2>ДАВГОНОСИК — ЧЕМПИОН</h2>
             <div class="win-stats">
-              <div><b>${G.age}</b><span>возраст</span></div>
               <div><b>${G.deaths}</b><span>смертей</span></div>
               <div><b>${G.score.toLocaleString('ru-RU')}</b><span>опыт</span></div>
               <div><b>${mm}:${ss}</b><span>время</span></div>
