@@ -22,11 +22,12 @@ window.CONFIG = {
   // Волны врагов. type: koala | fat | boss
   waves: [
     { name: 'Двор додзё', enemies: ['koala', 'koala'] },
-    { name: 'Эвкалиптовая роща', enemies: ['koala', 'lawyer', 'koala', 'koala'] },
-    { name: 'Клуб жирных коал', enemies: ['koala', 'fat', 'lawyer', 'koala', 'koala'] },
-    { name: 'Логово Мастера', enemies: ['boss', 'lawyer', 'koala', 'koala'], boss: true },
+    { name: 'Эвкалиптовая роща', enemies: ['koala', 'lawyer', 'koala', 'courier'] },
+    { name: 'Инфобизнес-форум', enemies: ['guru', 'koala', 'blogger', 'koala', 'koala'] },
+    { name: 'Клуб жирных коал', enemies: ['koala', 'fat', 'tax', 'koala', 'courier'] },
+    { name: 'Логово Мастера', enemies: ['boss', 'blogger', 'lawyer', 'koala', 'tax', 'koala'], boss: true },
   ],
-  maxAliveEnemies: 3,
+  maxAliveEnemies: 4,
 
   enemyTypes: {
     koala: {
@@ -43,7 +44,39 @@ window.CONFIG = {
     lawyer: {
       name: 'Коала-юрист', hp: 35, st: 40, speed: 130, scale: 0.95, dmg: 0, poise: 99,
       coolMin: 9, coolMax: 13, guardChance: 0, unblockChance: 0, combo: 0,
-      fur: '#9a9ea3', furLight: '#d0d4d8', sash: '#1f2a44', lawyer: true,
+      fur: '#9a9ea3', furLight: '#d0d4d8', sash: '#1f2a44', lawyer: true, ai: 'lawyer',
+    },
+    // ---- коалы поддержки: сами не бьют, мешают по-своему ----
+    // баннер с рекламой курса крутится вокруг медведя; после смерти роняет «курс»
+    guru: {
+      name: 'Коала-инфоцыган', hp: 40, st: 45, speed: 120, scale: 1, dmg: 0, poise: 99,
+      coolMin: 1, coolMax: 2, guardChance: 0, unblockChance: 0, combo: 0,
+      fur: '#a3a7ab', furLight: '#d8dbde', sash: '#e85d9c', ai: 'guru',
+      lines: ['Выйди из зоны комфорта!', 'Медведи — это мышление бедности', 'Первый урок бесплатно!',
+        'Я в 19 лет купил эвкалиптовую рощу', 'Осталось 3 места!', 'Инвестируй в себя, медведь'],
+    },
+    // коалы рядом с ним бьют на 40% сильнее — «на камеру»
+    blogger: {
+      name: 'Коала-блогер', hp: 35, st: 40, speed: 140, scale: 0.95, dmg: 0, poise: 99,
+      coolMin: 1, coolMax: 2, guardChance: 0, unblockChance: 0, combo: 0,
+      fur: '#8d9196', furLight: '#c9cdd1', sash: '#ff4f4f', ai: 'blogger',
+      lines: ['Это для контента!', 'Ставьте лайки!', 'Чат, смотрите!', 'Не забудьте подписаться!', 'Сейчас будет жёстко!'],
+    },
+    // носит эвкалипт и лечит других коал; от медведя убегает
+    courier: {
+      name: 'Коала-доставщик', hp: 40, st: 45, speed: 220, scale: 0.95, dmg: 0, poise: 99,
+      coolMin: 3.5, coolMax: 5, guardChance: 0, unblockChance: 0, combo: 0, heal: 30,
+      fur: '#9a9ea3', furLight: '#d0d4d8', sash: '#2f9e44', ai: 'courier',
+      lines: ['Эвкалипт-экспресс!', 'Курьер не виноват!', 'Оставлю у двери', 'Чаевые не забудьте'],
+    },
+    // подкрадывается и забирает 20% опыта; убьёшь — вернёт с процентами
+    tax: {
+      name: 'Коала-налоговая', hp: 50, st: 60, speed: 175, scale: 1, dmg: 0, poise: 99,
+      coolMin: 6, coolMax: 8, guardChance: 0, unblockChance: 0, combo: 0, taxRate: 0.2, refund: 1.5,
+      fur: '#8d9196', furLight: '#c9cdd1', sash: '#a89260', ai: 'tax',
+      lines: ['Декларацию подавали?', 'Пройдёмте', 'У нас к вам пара вопросов'],
+      fleeLines: ['это всё по закону!', 'обжалуйте в установленном порядке', 'квитанция придёт почтой'],
+      cowerLines: ['я просто на окладе!', 'у меня отчётный период!', 'не бейте, я бюджетник!'],
     },
     boss: {
       name: 'Мастер Эвкалипт', hp: 300, st: 180, speed: 175, scale: 1.4, dmg: 16, poise: 2,

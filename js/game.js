@@ -194,6 +194,7 @@
     suit: null, denyT: -9,
     // давготалити
     finishers: 0, fatalities: 0, cine: null, fatalBag: [],
+    pickups: [],
   };
 
   const maxHp = () => Math.round(100 - (G.age - C.startAge) * 0.8 + G.hpBonus);
@@ -221,7 +222,7 @@
       x: side < 0 ? -80 : W + 80, vx: 0, facing: side < 0 ? 1 : -1, scale: T.scale,
       hp: T.hp, maxHp: T.hp, st: 0, maxSt: T.st,
       state: 'spawn', t: 0, atk: null, atkDone: false, comboLeft: 0,
-      cool: T.lawyer ? rand(3, 5) : rand(0.6, 1.6), hasToken: false, lastHurt: 9, hitCount: 0, flash: 0, walk: 0,
+      cool: T.ai ? rand(2, 4) : rand(0.6, 1.6), likes: 0, taxed: 0, fleeT: 0, hasToken: false, lastHurt: 9, hitCount: 0, flash: 0, walk: 0,
       waitDist: rand(190, 280), alpha: 1, phase2: false,
     };
   }
@@ -567,7 +568,7 @@
 
   function killEnemy(e, finisher) {
     releaseToken(e);
-    if (G.suit && G.suit.from === e) endLawsuit('closed');
+    enemyGone(e);
     e.hp = 0;
     e.state = 'dead'; e.t = 0;
     e.vx = (Math.sign(e.x - G.player.x) || 1) * (finisher ? 500 : 250);
@@ -622,8 +623,8 @@
         return;
       }
       case 'approach': {
-        if (p.state === 'sleep') { sleepBehaviour(e, dt); break; }
-        if (e.def.lawyer) { lawyerMove(e, dt, dx, dist, playerAlive); break; }
+        if (p.state === 'sleep' && e.def.ai !== 'tax') { sleepBehaviour(e, dt); break; }
+        if (e.def.ai) { e.cower = false; AI[e.def.ai](e, dt, dx, dist, playerAlive); break; }
         e.facing = Math.sign(dx) || e.facing;
         const want = !playerAlive ? 300 : e.hasToken ? 70 * e.scale : e.waitDist;
         let mv = 0;
@@ -672,7 +673,7 @@
             e.hitCount = 0; e.guardDur = rand(0.7, 1.4);
             setE(e, 'guard');
           } else {
-            if (!e.def.lawyer) e.cool = Math.min(e.cool, 0.4);
+            if (!e.def.ai) e.cool = Math.min(e.cool, 0.4);
             setE(e, 'approach');
           }
         }
@@ -691,6 +692,23 @@
       }
       case 'finished': {
         e.vx = 0;
+        break;
+      }
+      case 'deliver': {
+        e.vx = 0;
+        const tg = e.healTarget;
+        if (!tg || isGone(tg)) { e.cool = 1; setE(e, 'approach'); break; }
+        e.facing = Math.sign(tg.x - e.x) || e.facing;
+        if (e.t > 0.8) {
+          const heal = Math.min(e.def.heal, tg.maxHp - tg.hp);
+          tg.hp += heal; tg.st = Math.max(0, tg.st - 20);
+          leaves(tg.x, GROUND - 140 * tg.scale, 10);
+          floatText(tg.x, GROUND - 240 * tg.scale, `+${Math.round(heal)} 🌿 доставка!`, '#7dff9a', 22, 1.1);
+          SFX.bless();
+          e.cool = rand(e.def.coolMin, e.def.coolMax);
+          e.healTarget = null;
+          setE(e, 'approach');
+        }
         break;
       }
       case 'doodle': {
@@ -766,7 +784,209 @@
       return;
     }
     const bonus = p.state === 'stagger' ? 1.4 : 1;
-    damagePlayer(e.atk.dmg * bonus, e.atk.sdmg || 20, e.x, e.atk.unblockable ? 380 : 220);
+    const cam = nearBlogger(e);
+    damagePlayer(e.atk.dmg * bonus * (cam ? 1.4 : 1), e.atk.sdmg || 20, e.x, e.atk.unblockable ? 380 : 220);
+    if (cam) {
+      const add = Math.round(rand(200, 700));
+      cam.likes += add;
+      floatText(cam.x, GROUND - 270 * cam.scale, `+${add} ❤`, '#ff6b8a', 22, 1);
+    }
+  }
+
+  // ================================================================== КОАЛЫ ПОДДЕРЖКИ
+  const AI = {
+    lawyer: (...a) => lawyerMove(...a),
+    guru: guruMove,
+    blogger: bloggerMove,
+    courier: courierMove,
+    tax: taxMove,
+  };
+  function say(e, lines, rate, dt, color = '#ffe7a0') {
+    if (lines && Math.random() < dt * rate) floatText(e.x, GROUND - 230 * e.scale, pick(lines), color, 19, 1.1);
+  }
+  function keepDistance(e, dt, dx, dist, want, speedMul = 0.8) {
+    e.facing = Math.sign(dx) || e.facing;
+    const mv = dist > want + 40 ? 1 : dist < want - 40 ? -1 : 0;
+    e.vx = mv * Math.sign(dx) * e.def.speed * speedMul;
+    if (Math.abs(e.vx) > 10) e.walk += dt * 9;
+  }
+  // run from the bear; cornered → hands up and beg
+  function fleeFrom(e, dt, dx, dist, cowerLines, runLines) {
+    const away = -Math.sign(dx) || 1;
+    const atWall = away < 0 ? e.x <= ARENA_L - 15 : e.x >= ARENA_R + 15;
+    e.cower = atWall && dist < 230;
+    if (e.cower) {
+      e.vx = 0;
+      e.facing = Math.sign(dx) || e.facing;
+      say(e, cowerLines, 0.7, dt);
+      return;
+    }
+    if (dist < 650) {
+      e.facing = away;
+      e.vx = away * e.def.speed * 1.35;
+      e.walk += dt * 13;
+      say(e, runLines, 0.3, dt);
+    } else {
+      e.vx = 0;
+      e.facing = Math.sign(dx) || e.facing;
+    }
+  }
+  const alive = (e) => !isGone(e) && e.state !== 'spawn';
+
+  // --- инфоцыган: держит дистанцию, баннер вокруг медведя
+  function guruMove(e, dt, dx, dist) {
+    releaseToken(e);
+    keepDistance(e, dt, dx, dist, 300);
+    say(e, e.def.lines, 0.22, dt, '#ffd36b');
+  }
+  const guruAlive = () => G.enemies.some((e) => e.def.ai === 'guru' && alive(e));
+  function drawAd() {
+    const p = G.player;
+    const a = G.time * 1.1;
+    const x = clamp(p.x + Math.cos(a) * 170, 170, W - 170);
+    const y = GROUND - 190 + Math.sin(a * 1.7) * 60;
+    const w = 320, h = 118;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(G.time * 2.3) * 0.06);
+    ctx.globalAlpha = 0.94;
+    const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    g.addColorStop(0, '#ffde2e'); g.addColorStop(1, '#ff5a2e');
+    ctx.fillStyle = g; ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.strokeStyle = Math.sin(G.time * 12) > 0 ? '#fff' : '#d11a1a'; ctx.lineWidth = 5;
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.fillStyle = '#1a0606';
+    ctx.font = "15px 'Russo One', Impact, sans-serif";
+    ctx.fillText('🔥 АВТОРСКИЙ КУРС 🔥', 0, -h / 2 + 24);
+    ctx.font = "21px 'Russo One', Impact, sans-serif";
+    ctx.fillText('«ПОБЕДИ МЕДВЕДЯ', 0, -4);
+    ctx.fillText('ЗА 7 ДНЕЙ»', 0, 20);
+    ctx.fillStyle = '#fff'; ctx.fillRect(-82, h / 2 - 28, 164, 20);
+    ctx.fillStyle = '#d11a1a'; ctx.font = "14px 'Russo One', Impact, sans-serif";
+    ctx.fillText('−90% ТОЛЬКО СЕГОДНЯ', 0, h / 2 - 13);
+    ctx.fillStyle = '#1a0606'; ctx.font = '14px sans-serif'; ctx.fillText('✕', w / 2 - 12, -h / 2 + 16);
+    ctx.restore();
+  }
+  function updatePickups() {
+    const p = G.player;
+    for (const pk of G.pickups) {
+      if (!pk.taken && p.state !== 'dead' && Math.abs(pk.x - p.x) < 45) {
+        pk.taken = true;
+        SFX.ding();
+        floatText(p.x, GROUND - 260, '🎓 Курс пройден!', '#ffd36b', 28, 1.4);
+        floatText(p.x, GROUND - 225, 'ничего не изменилось', '#dddddd', 20, 1.8);
+      }
+    }
+    G.pickups = G.pickups.filter((pk) => !pk.taken);
+  }
+  function drawPickups() {
+    for (const pk of G.pickups) {
+      const bob = Math.sin(G.time * 4 + pk.x) * 4;
+      ctx.save();
+      ctx.translate(pk.x, GROUND - 22 + bob);
+      ctx.rotate(-0.12);
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 50);
+      g.addColorStop(0, 'rgba(255,220,80,.5)'); g.addColorStop(1, 'rgba(255,220,80,0)');
+      ctx.fillStyle = g; ctx.fillRect(-50, -50, 100, 100);
+      ctx.fillStyle = '#6b2fa6'; ctx.fillRect(-24, -16, 48, 32);
+      ctx.fillStyle = '#ffd36b'; ctx.fillRect(-24, -16, 6, 32);
+      ctx.fillStyle = '#fff'; ctx.font = "12px 'Russo One', sans-serif"; ctx.textAlign = 'center';
+      ctx.fillText('КУРС', 3, 5);
+      ctx.restore();
+    }
+  }
+
+  // --- блогер: держится рядом с дракой, бафает коал рядом
+  function bloggerMove(e, dt, dx, dist) {
+    releaseToken(e);
+    keepDistance(e, dt, dx, dist, 250);
+    e.likes += dt * rand(5, 30);
+    say(e, e.def.lines, 0.25, dt, '#ff9ab0');
+  }
+  function nearBlogger(e) {
+    if (e.def.ai) return null;
+    return G.enemies.find((b) => b !== e && b.def.ai === 'blogger' && alive(b) && Math.abs(b.x - e.x) < 320) || null;
+  }
+  const fmtLikes = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(Math.round(n)));
+
+  // --- доставщик: лечит самую побитую коалу, от медведя удирает
+  function courierMove(e, dt, dx, dist) {
+    releaseToken(e);
+    if (dist < 170) {
+      fleeFrom(e, dt, dx, dist, ['я просто курьер!', 'посылка не моя!'], e.def.lines);
+      return;
+    }
+    if (e.cool <= 0) {
+      let target = null, worst = 0.85;
+      for (const o of G.enemies) {
+        if (o === e || o.def.ai === 'courier' || !alive(o)) continue;
+        const f = o.hp / o.maxHp;
+        if (f < worst) { worst = f; target = o; }
+      }
+      if (target) {
+        const d = target.x - e.x;
+        if (Math.abs(d) < 60) { e.healTarget = target; setE(e, 'deliver'); return; }
+        e.facing = Math.sign(d) || e.facing;
+        e.vx = Math.sign(d) * e.def.speed;
+        e.walk += dt * 12;
+        return;
+      }
+    }
+    keepDistance(e, dt, dx, dist, 320);
+    say(e, e.def.lines, 0.12, dt, '#7dff9a');
+  }
+
+  // --- налоговая: подкрадывается и снимает 20% опыта, потом убегает
+  function taxMove(e, dt, dx, dist, playerAlive) {
+    releaseToken(e);
+    const p = G.player;
+    if (e.fleeT > 0) {
+      e.fleeT -= dt;
+      fleeFrom(e, dt, dx, dist, e.def.cowerLines, e.def.fleeLines);
+      return;
+    }
+    if (!playerAlive || G.score < 10) { keepDistance(e, dt, dx, dist, 300); return; }
+    e.facing = Math.sign(dx) || e.facing;
+    e.vx = Math.sign(dx) * e.def.speed * 0.85;
+    e.walk += dt * 10;
+    say(e, e.def.lines, 0.2, dt);
+    const dodging = p.invuln > 0 || p.state === 'dodge';
+    if (dist < 75 && !dodging) {
+      const amount = Math.max(10, Math.round(G.score * e.def.taxRate));
+      G.score -= amount;
+      e.taxed += amount;
+      e.fleeT = rand(e.def.coolMin, e.def.coolMax);
+      SFX.stamp();
+      G.shake = 5;
+      floatText(p.x, GROUND - 270, `НДС ${Math.round(e.def.taxRate * 100)}%!`, '#ffe7a0', 32, 1.2);
+      floatText(p.x, GROUND - 235, `−${amount} опыта`, '#ff6b5b', 24, 1.2);
+    }
+  }
+
+  // called whenever an enemy leaves play (kill, finisher, fatality)
+  function enemyGone(e) {
+    if (G.suit && G.suit.from === e) endLawsuit('closed');
+    switch (e.def.ai) {
+      case 'guru':
+        G.pickups.push({ kind: 'course', x: clamp(e.x, ARENA_L, ARENA_R) });
+        floatText(e.x, GROUND - 250, 'курс выпал!', '#ffd36b', 22, 1.2);
+        break;
+      case 'blogger':
+        floatText(e.x, GROUND - 250, `СТРИМ ОКОНЧЕН · ❤ ${fmtLikes(e.likes)}`, '#ff9ab0', 22, 1.5);
+        break;
+      case 'courier':
+        floatText(e.x, GROUND - 250, 'заказ отменён', '#7dff9a', 22, 1.2);
+        break;
+      case 'tax':
+        if (e.taxed > 0) {
+          const back = Math.round(e.taxed * e.def.refund);
+          G.score += back;
+          floatText(e.x, GROUND - 260, `ВОЗВРАТ С ПРОЦЕНТАМИ +${back}`, '#9fffb0', 26, 1.6);
+          SFX.bless();
+        }
+        break;
+    }
   }
 
   // ================================================================== СПЯЧКА
@@ -787,7 +1007,7 @@
     releaseToken(e);
     const headX = sleepingHeadX(p);
     if (G.doodler && (isGone(G.doodler) || !['approach', 'doodle'].includes(G.doodler.state))) G.doodler = null;
-    if (!G.doodler && G.doodleCool <= 0 && !e.def.lawyer) G.doodler = e;
+    if (!G.doodler && G.doodleCool <= 0 && !e.def.ai) G.doodler = e;
     const side = Math.sign(e.x - headX) || 1;
     const tx = clamp(G.doodler === e ? headX + side * 50 : headX + side * e.waitDist * 0.7, ARENA_L - 20, ARENA_R + 20);
     e.vx = clamp((tx - e.x) * 5, -e.def.speed, e.def.speed);
@@ -844,27 +1064,9 @@
   }
   // after serving his one summons the lawyer only runs; cornered, he begs
   function lawyerFlee(e, dt, dx, dist) {
-    const away = -Math.sign(dx) || 1;
-    const atWall = away < 0 ? e.x <= ARENA_L - 15 : e.x >= ARENA_R + 15;
-    e.cower = atWall && dist < 230;
-    const say = (lines, rate) => {
-      if (Math.random() < dt * rate) floatText(e.x, GROUND - 230 * e.scale, pick(lines), '#ffe7a0', 19, 1.1);
-    };
-    if (e.cower) {
-      e.vx = 0;
-      e.facing = Math.sign(dx) || e.facing;
-      say(['не бейте, у меня лицензия!', 'я подам в суд… а, уже', 'это беспредел!', 'позовите моего адвоката!', 'я просто курьер!'], 0.7);
-      return;
-    }
-    if (dist < 650) {
-      e.facing = away;
-      e.vx = away * e.def.speed * 1.35;
-      e.walk += dt * 13;
-      say(['ой-ой-ой', 'без комментариев!', 'встретимся в суде!', 'это не я!'], 0.3);
-    } else {
-      e.vx = 0;
-      e.facing = Math.sign(dx) || e.facing;
-    }
+    fleeFrom(e, dt, dx, dist,
+      ['не бейте, у меня лицензия!', 'я подам в суд… а, уже', 'это беспредел!', 'позовите моего адвоката!'],
+      ['ой-ой-ой', 'без комментариев!', 'встретимся в суде!', 'это не я!']);
   }
   function startLawsuit(from) {
     G.suit = {
@@ -929,7 +1131,7 @@
   function startFatality(e) {
     const p = G.player;
     releaseToken(e);
-    if (G.suit && G.suit.from === e) endLawsuit('closed');
+    enemyGone(e);
     e.hp = 0; e.vx = 0;
     e.state = 'fatal'; e.t = 0;
     if (!G.fatalBag.length) G.fatalBag = shuffle(Object.keys(FATAL_NAMES));
@@ -1159,6 +1361,12 @@
         pose.front = [20, -90]; pose.back = [0, -90];
         break;
     }
+    if (f.def && f.def.ai === 'blogger' && f.state === 'approach') {
+      pose.front = [50, -160]; // phone up, filming
+    }
+    if (f.state === 'deliver') {
+      pose.front = [60, -110]; pose.lean = 0.1;
+    }
     if (f.cower && f.state === 'approach') {
       pose.front = [28, -172 + Math.sin(G.time * 30) * 3];
       pose.back = [14, -166 + Math.cos(G.time * 30) * 3];
@@ -1225,6 +1433,24 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = f.atk.unblockable ? (blink ? '#ff2a2a' : '#ffffff') : '#ffd23a';
       ctx.fillText(f.atk.unblockable ? '⚠' : '!', f.x, headY - 18);
+    }
+    if (f.def && !isGone(f)) {
+      ctx.textAlign = 'center';
+      if (f.def.ai === 'blogger') {
+        ctx.font = "15px 'Russo One', sans-serif";
+        ctx.fillStyle = Math.sin(G.time * 6) > 0 ? '#ff3b3b' : '#7a1010';
+        ctx.fillText('● REC', f.x, headY - 30);
+        ctx.fillStyle = '#ff9ab0';
+        ctx.fillText(`❤ ${fmtLikes(f.likes)}`, f.x, headY - 12);
+      }
+      if (f.def.ai === 'tax' && f.taxed > 0) {
+        ctx.font = "16px 'Russo One', sans-serif"; ctx.fillStyle = '#ffe7a0';
+        ctx.fillText(`💰 ${f.taxed}`, f.x, headY - 18);
+      }
+      if (!f.def.ai && f.state !== 'spawn' && nearBlogger(f)) {
+        ctx.font = '20px sans-serif';
+        ctx.fillText('📸', f.x + 34 * s, headY + 4);
+      }
     }
     if (f.state === 'serve') {
       ctx.font = "bold 44px 'Russo One', Impact, sans-serif"; ctx.textAlign = 'center';
@@ -1333,6 +1559,19 @@
     oval(pose.legB[0] + 4, pose.legB[1] - 4, 13, 7, '#4b4e52');
     limb(4, -122, pose.back[0], pose.back[1], 17, fur);
     circle(pose.back[0], pose.back[1], 11, '#4b4e52');
+    if (T.ai === 'courier') {
+      // huge delivery backpack (behind the body)
+      ctx.save(); ctx.rotate(pose.lean);
+      ctx.fillStyle = '#2f9e44'; ctx.fillRect(-72, -162, 46, 70);
+      ctx.fillStyle = '#237a34'; ctx.fillRect(-72, -162, 46, 10);
+      ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🌿', -49, -112);
+      ctx.restore();
+    }
+    if (T.ai === 'tax') {
+      ctx.fillStyle = '#8a6d3b'; circle(pose.back[0] - 4, pose.back[1] + 20, 15, '#8a6d3b');
+      ctx.fillStyle = '#ffe7a0'; ctx.font = "bold 15px 'Russo One', sans-serif"; ctx.textAlign = 'center';
+      ctx.fillText('%', pose.back[0] - 4, pose.back[1] + 26);
+    }
     if (T.lawyer) {
       ctx.fillStyle = '#5a3a1e'; ctx.fillRect(pose.back[0] - 16, pose.back[1] + 6, 32, 22);
       ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 3; ctx.strokeRect(pose.back[0] - 6, pose.back[1] + 1, 12, 6);
@@ -1346,6 +1585,21 @@
       ctx.beginPath(); ctx.moveTo(-4, -142); ctx.lineTo(24, -142); ctx.lineTo(10, -100); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#c8281c';
       ctx.beginPath(); ctx.moveTo(8, -140); ctx.lineTo(13, -140); ctx.lineTo(15, -110); ctx.lineTo(10, -100); ctx.lineTo(6, -110); ctx.closePath(); ctx.fill();
+    } else if (T.ai) {
+      // support koalas wear clothes in their sash colour
+      oval(0, -95, 40, 50, flash ? '#fff' : T.sash);
+      if (T.ai === 'guru') {
+        ctx.strokeStyle = '#f5c542'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(10, -142, 22, 0.35, Math.PI - 0.35); ctx.stroke();
+        circle(10, -118, 6, '#f5c542');
+      }
+      if (T.ai === 'courier') { ctx.fillStyle = '#1d6b2e'; ctx.fillRect(-40, -70, 80, 9); }
+      if (T.ai === 'tax') {
+        ctx.fillStyle = '#f4f1ea';
+        ctx.beginPath(); ctx.moveTo(0, -142); ctx.lineTo(22, -142); ctx.lineTo(11, -112); ctx.closePath(); ctx.fill();
+        circle(-14, -100, 4, '#d9c27a'); circle(-14, -84, 4, '#d9c27a');
+      }
+      if (T.ai === 'blogger') { ctx.fillStyle = '#fff'; ctx.font = "bold 12px 'Russo One', sans-serif"; ctx.textAlign = 'center'; ctx.fillText('STREAM', 4, -96); }
     } else {
       oval(0, -95, 40, 50, fur);
       oval(8, -92, 24, 34, furL);
@@ -1379,6 +1633,18 @@
       ctx.beginPath(); ctx.arc(hx + 12, hy - 6, 7, 0, Math.PI * 2); ctx.stroke();
       limb(hx + 5, hy - 7, hx - 14, hy - 10, 2, '#111');
     }
+    if (T.ai === 'guru' && !isGone(f)) {
+      // sunglasses + headset mic
+      ctx.fillStyle = '#111'; ctx.fillRect(hx + 1, hy - 12, 26, 10);
+      limb(hx - 22, hy - 4, hx + 22, hy + 18, 2, '#222'); circle(hx + 23, hy + 18, 3, '#222');
+    }
+    if (T.ai === 'courier' || T.ai === 'tax') {
+      // cap
+      ctx.fillStyle = T.ai === 'courier' ? '#2f9e44' : '#2b3a55';
+      ctx.beginPath(); ctx.arc(hx, hy - 12, 30, Math.PI, 0); ctx.fill();
+      ctx.fillRect(hx, hy - 16, 44, 7);
+      if (T.ai === 'tax') { ctx.fillStyle = '#ffe7a0'; ctx.font = "bold 11px 'Russo One', sans-serif"; ctx.textAlign = 'center'; ctx.fillText('НДС', hx, hy - 24); }
+    }
     if (f.plush) {
       ctx.fillStyle = '#ff7fbf';
       ctx.beginPath(); ctx.moveTo(hx + 28, hy - 40); ctx.lineTo(hx + 14, hy - 50); ctx.lineTo(hx + 14, hy - 30); ctx.closePath(); ctx.fill();
@@ -1396,7 +1662,7 @@
       ctx.beginPath(); ctx.moveTo(hx - 48, hy - 22); ctx.lineTo(hx + 4, hy - 56); ctx.lineTo(hx + 56, hy - 22); ctx.closePath(); ctx.fill();
     }
     // eucalyptus leaf in mouth (regular koalas)
-    if (!f.boss && !T.lawyer) {
+    if (!f.boss && !T.ai) {
       ctx.save(); ctx.translate(hx + 34, hy + 18); ctx.rotate(0.5);
       oval(10, 0, 12, 4, '#4caf50'); ctx.restore();
     }
@@ -1407,6 +1673,14 @@
     ctx.save(); ctx.rotate(pose.lean * 0.6);
     limb(8, -124, pose.front[0], pose.front[1], 18, fur);
     circle(pose.front[0], pose.front[1], 12, f.state === 'windup' && f.atk.unblockable ? '#ff3b3b' : '#4b4e52');
+    if (T.ai === 'blogger' && !isGone(f)) {
+      ctx.fillStyle = '#111'; ctx.fillRect(pose.front[0] - 8, pose.front[1] - 30, 18, 30);
+      circle(pose.front[0] + 1, pose.front[1] - 24, 3, Math.sin(G.time * 6) > 0 ? '#ff3b3b' : '#550');
+    }
+    if (T.ai === 'courier' && f.state === 'deliver') {
+      ctx.save(); ctx.translate(pose.front[0] + 10, pose.front[1] - 6); ctx.rotate(-0.4);
+      oval(0, 0, 16, 6, '#4caf50'); ctx.restore();
+    }
     if (f.state === 'serve') {
       ctx.fillStyle = '#f6f0dc'; ctx.fillRect(pose.front[0] - 4, pose.front[1] - 40, 30, 40);
       ctx.fillStyle = '#8a1010'; ctx.fillRect(pose.front[0] + 2, pose.front[1] - 34, 18, 3);
@@ -1508,6 +1782,10 @@
     for (const e of G.enemies) {
       if (isGone(e) || e.state === 'spawn' || e.boss) continue;
       const y = GROUND - 250 * e.scale;
+      if (e.def.ai) {
+        ctx.textAlign = 'center'; ctx.font = "12px 'Russo One', sans-serif"; ctx.fillStyle = 'rgba(255,255,255,.75)';
+        ctx.fillText(e.name.replace('Коала-', '').toUpperCase(), e.x, y - 6);
+      }
       structureBar(e.x, y, 34, 5, e.st / e.maxSt, e.state === 'stagger');
       bar(e.x - 34, y + 9, 68, 4, e.hp / e.maxHp, '#e84a3a');
     }
@@ -1554,6 +1832,7 @@
           updateCine(dt);
         } else {
           updatePlayer(G.player, sdt);
+          updatePickups();
           for (const e of G.enemies) updateEnemy(e, sdt);
         }
         G.enemies = G.enemies.filter((e) => !(e.state === 'dead' && e.alpha <= 0));
@@ -1579,9 +1858,11 @@
     if (G.cine) { ctx.fillStyle = `rgba(0,0,0,${0.5 * clamp(G.cine.t / 0.3, 0, 1)})`; ctx.fillRect(-30, -30, W + 60, H + 60); }
     if (G.player) {
       const all = [...G.enemies, G.player].sort((a, b) => (a.state === 'dead') - (b.state === 'dead'));
+      drawPickups();
       for (const f of all) drawFighter(f);
       drawFx();
       if (G.cine && G.cine.type === 'mail') drawBox(G.cine);
+      if (!G.cine && G.player.state !== 'dead' && guruAlive()) drawAd();
     }
     ctx.restore();
     if (G.slowmo > 0 && G.player && G.player.state !== 'dead') {
@@ -1641,7 +1922,7 @@
       enemies: [], particles: [], texts: [], tokens: 2, hitstop: 0, shake: 0, slowmo: 0,
       dmgBonus: 1, hpBonus: 0, stResist: 1, speedMul: 1, parryWin: 0.2, waveDone: false, startTime: performance.now(),
       idleT: 0, doodles: [], doodleCool: 0, doodler: null, suit: null, denyT: -9,
-      finishers: 0, fatalities: 0, cine: null, fatalBag: [],
+      finishers: 0, fatalities: 0, cine: null, fatalBag: [], pickups: [],
     });
     renderSuit();
     G.player = makePlayer();
