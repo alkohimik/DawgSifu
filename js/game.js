@@ -116,7 +116,7 @@
     if (Array.isArray(c)) c = c[idx ?? ((Math.random() * c.length) | 0)];
     if (!c) return false;
     const a = c.cloneNode();
-    a.volume = C.sfx.volume ?? 1;
+    a.volume = clamp((C.sfx.volume ?? 1) * ((C.sfx.volumes || {})[name] ?? 1), 0, 1);
     playingClips.add(a);
     a.onended = () => playingClips.delete(a);
     a.play().catch(() => playingClips.delete(a));
@@ -126,6 +126,8 @@
     for (const a of playingClips) a.pause();
     playingClips.clear();
   }
+  let punchClip = 0;
+  const nextPunchIdx = () => punchClip++ % Math.max(1, (CLIPS.punch || []).length);
   let lastDeathClip = -1;
   function deathClipIdx() {
     const n = (CLIPS.death || []).length;
@@ -307,7 +309,8 @@
     }
     if (!G.queue.length && !alive.length && !G.waveDone) {
       G.waveDone = true;
-      clip(G.waveIdx >= C.waves.length - 1 ? 'finish' : 'roundFinish');
+      if (G.waveIdx >= C.waves.length - 1) clip('finish');
+      else clip('roundFinish', G.waveIdx % Math.max(1, (CLIPS.roundFinish || []).length));
       setTimeout(() => {
         if (G.scene !== 'play') return;
         if (G.waveIdx >= C.waves.length - 1) showWin();
@@ -344,7 +347,7 @@
     }
     p.atk = a; p.atkHit = false; p.buffer = null;
     setP(p, 'attack');
-    if (!clip('punch', type === 'heavy' ? 2 : p.combo - 1)) SFX.whoosh();
+    if (!clip('punch', nextPunchIdx())) SFX.whoosh();
   }
 
   function tryFinisher(p) {

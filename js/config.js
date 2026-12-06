@@ -17,14 +17,17 @@ window.CONFIG = {
 
   // Звуки (mp3). На хостинге регистр в имени файла важен: .MP3 ≠ .mp3
   sfx: {
-    volume: 0.8,
-    big: 'assets/sfx/big.MP3',                   // выходит большая коала (жирная или босс)
-    roundFinish: 'assets/sfx/round-finish.MP3',  // волна зачищена
-    finish: 'assets/sfx/finish.MP3',             // финальная победа
-    // удары по порядку комбо: 1-й, 2-й, 3-й; тяжёлый пинок — третий
+    volume: 0.8,                                  // общая громкость
+    volumes: { punch: 0.5 },                      // множители для отдельных звуков
+    big: 'assets/sfx/big.MP3',                    // выходит большая коала (жирная или босс)
+    finish: 'assets/sfx/finish.MP3',              // финальная победа
+    // волна зачищена: по порядку волн (1-я волна → 1-й файл…)
+    roundFinish: ['assets/sfx/round-finish-1.MP3', 'assets/sfx/round-finish-2.MP3',
+      'assets/sfx/round-finish-3.MP3', 'assets/sfx/round-finish-4.MP3'],
+    // любая атака (рука или нога): по кругу 1 → 2 → 3 → 1…
     punch: ['assets/sfx/punch-1.MP3', 'assets/sfx/punch-2.MP3', 'assets/sfx/punch-3.MP3'],
     // смерть: случайный, без повтора подряд
-    death: ['assets/sfx/death-1.MP3', 'assets/sfx/death-2.MP3', 'assets/sfx/death-3.MP3'],
+    death: ['assets/sfx/death-1.MP3', 'assets/sfx/death-2.MP3', 'assets/sfx/death-3.MP3', 'assets/sfx/death-4.MP3'],
   },
 
   // Волны врагов. type: koala | fat | boss | lawyer | guru | blogger | courier | tax
