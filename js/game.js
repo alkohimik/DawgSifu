@@ -1887,7 +1887,7 @@
         <div class="title-inner">
           <div class="kicker">путь лапы · 熊の道</div>
           <h1>ДАВГО<span>СИФУ</span></h1>
-          <p class="lead">Давгоносик постигает кунг-фу. Коалы — нет.<br>Пять волн, Мастер Эвкалипт и Ipo, которая верит в тебя.</p>
+          <p class="lead">Давгоносик постигает кунг-фу. Коалы соссут эвкалит.<br>Dawg! Naspal! Pobeda!</p>
           <button class="btn primary" data-act="Enter">НАЧАТЬ ПУТЬ <kbd>Enter</kbd></button>
           <div class="controls">
             <div><kbd>A</kbd><kbd>D</kbd> движение</div>
